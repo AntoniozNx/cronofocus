@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="ro" data-font="modern" data-ring="neon">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#070a15" />
+  <title>CronoFocus — Studiu, Pădure, Spotify &amp; Transcript</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@600;700;800&family=Playfair+Display:wght@700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.2/html2pdf.bundle.min.js"></script>
+</head>
+<body>
+  <!-- Custom Wallpaper & Dim/Blur Layer -->
+  <div id="wallpaper-layer" class="wallpaper-layer" aria-hidden="true"></div>
+  <div id="wallpaper-dim" class="wallpaper-dim" aria-hidden="true"></div>
+
+  <!-- 60 FPS Special Effects Canvas -->
+  <canvas id="fx-canvas" aria-hidden="true"></canvas>
+
+  <!-- Floating Exit-Zen Bar -->
+  <div class="zen-topbar" id="zen-topbar">
+    <div class="zen-meta">
+      <span class="zen-pill" id="zen-total-label">Azi: 00:00:00</span>
+      <span class="zen-pill" id="zen-tag-label">📌 Fără tag</span>
+    </div>
+    <div class="zen-actions">
+      <button class="pill-btn" id="btn-zen-mute" title="Mut / Sunet (M)">🔊 Sunet</button>
+      <button class="pill-btn active" id="btn-exit-zen" title="Ieși din Mod Zen (Esc)">Ieși din Zen</button>
+    </div>
+  </div>
+
+  <!-- Main App Shell -->
+  <div class="app-shell">
+    <!-- Top Header / Navbar -->
+    <header class="topbar glass">
+      <div class="topbar-left">
+        <div class="brand-badge">
+          <img src="favicon.svg" alt="" width="24" height="24" />
+          <span class="brand-name">CronoFocus</span>
+        </div>
+        <div class="gamify-pills">
+          <span class="g-pill" title="Monede câștigate studiind (pentru magazinul de copaci)">🪙 <strong id="hdr-coins">0</strong></span>
+          <span class="g-pill" title="Serie de zile consecutive cu studiu">🔥 <strong id="hdr-streak">0</strong> zile</span>
+          <span class="g-pill hide-sm" title="Nivel studiu">⭐ Nv.<strong id="hdr-level">1</strong></span>
+        </div>
+      </div>
+
+      <nav class="main-nav" role="tablist">
+        <button class="nav-btn active" data-view="study">⏱️ <span>Studiu</span></button>
+        <button class="nav-btn" data-view="forest">🌳 <span>Pădure</span></button>
+        <button class="nav-btn" data-view="analytics">📊 <span>Statistici</span></button>
+        <button class="nav-btn" data-view="transcript">📄 <span>Transcript</span></button>
+        <button class="nav-btn" data-view="customize">🎨 <span>Stil</span></button>
+      </nav>
+
+      <div class="topbar-right">
+        <button class="pill-btn hide-xs" id="btn-zen" title="Mod Zen pe tot ecranul (Z)">
+          <span>✦ Zen</span>
+        </button>
+        <button class="account-btn" id="btn-account" title="Sincronizare Google Firebase">
+          <span class="sync-dot" id="sync-dot"></span>
+          <span id="account-btn-label">Conectare Cloud</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- =================================================================
+         VIEW 1: STUDIU (MAIN FOCUS WORKSPACE)
+         ================================================================= -->
+    <main class="view-container active" id="view-study">
+      <div class="study-grid">
+        <!-- LEFT / CENTER HERO -->
+        <section class="hero-col">
+          <!-- Mode Switcher (Anti-Pomodoro vs Pomodoro) + Daily Goal Strip -->
+          <div class="hero-top-row">
+            <div class="mode-switch glass" role="tablist">
+              <button class="mode-btn active" data-mode="flow" title="Cronometru progresiv fără limită (invers la Pomodoro)">
+                ∞ Progresiv
+              </button>
+              <button class="mode-btn" data-mode="pomodoro" title="Pomodoro clasic cu intervale Focus & Pauză">
+                🍅 Pomodoro
+              </button>
+            </div>
+
+            <div class="goal-mini glass" title="Progres spre obiectivul zilnic">
+              <div class="goal-mini-top">
+                <span>Obiectiv azi</span>
+                <strong id="kpi-today-total">00:00:00</strong>
+              </div>
+              <div class="goal-track"><div class="goal-fill" id="goal-fill" style="width:0%"></div></div>
+            </div>
+          </div>
+
+          <!-- Pomodoro Quick Bar (only visible in Pomodoro mode) -->
+          <div class="pomo-bar glass hidden" id="pomo-bar">
+            <div class="pomo-phases">
+              <button class="pomo-phase-btn active" data-pomo-phase="focus">Focus (<span id="pomo-lbl-focus">25</span>m)</button>
+              <button class="pomo-phase-btn" data-pomo-phase="short">Pauză scurtă (<span id="pomo-lbl-short">5</span>m)</button>
+              <button class="pomo-phase-btn" data-pomo-phase="long">Pauză lungă (<span id="pomo-lbl-long">15</span>m)</button>
+            </div>
+            <div class="pomo-right">
+              <span class="pomo-cycle-badge" id="pomo-cycle-badge">Ciclu 1/4</span>
+              <button class="icon-chip" id="btn-pomo-settings" title="Configurează duratele Pomodoro">⚙️</button>
+            </div>
+          </div>
+
+          <!-- Tag & Tree Species Bar (Forest-style!) -->
+          <div class="forest-pickers">
+            <button class="picker-pill glass" id="btn-pick-tag" title="Alege sau creează un tag pentru această sesiune">
+              <span class="tag-dot-sm" id="active-tag-dot" style="background:#64748b"></span>
+              <span id="active-tag-label">📌 Fără tag</span>
+              <span class="chev">▾</span>
+            </button>
+            <button class="picker-pill glass" id="btn-pick-tree" title="Alege specia de copac de plantat în această sesiune">
+              <span id="active-tree-emoji">🌳</span>
+              <span id="active-tree-label">Stejar Clasic</span>
+              <span class="chev">▾</span>
+            </button>
+            <label class="strict-chip glass" id="strict-wrap" title="Mod Strict Forest: dacă abandonezi un Pomodoro înainte de final, copacul se ofilește">
+              <input type="checkbox" id="chk-strict-mode" />
+              <span>🛡️ Mod Strict</span>
+            </label>
+          </div>
+
+          <!-- Timer Centerpiece with Live Growing Tree -->
+          <div class="timer-stage" id="timer-stage" data-state="idle">
+            <div class="ring-wrap">
+              <canvas id="viz-canvas" class="viz-canvas" width="360" height="360" aria-hidden="true"></canvas>
+
+              <svg class="timer-ring-svg" viewBox="0 0 280 280" width="296" height="296">
+                <defs>
+                  <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" class="ring-stop-1" />
+                    <stop offset="50%" class="ring-stop-2" />
+                    <stop offset="100%" class="ring-stop-3" />
+                  </linearGradient>
+                  <filter id="ringGlow" x="-20%" y="-20%" width="140%" height="140%">
+                    <feGaussianBlur stdDeviation="4" result="blur" />
+                    <feMerge>
+                      <feMergeNode in="blur" />
+                      <feMergeNode in="SourceGraphic" />
+                    </feMerge>
+                  </filter>
+                </defs>
+                <circle cx="140" cy="140" r="124" class="ring-track" />
+                <circle cx="140" cy="140" r="113" class="ring-inner-dash" />
+                <circle cx="140" cy="140" r="124" class="ring-progress" id="ring-progress"
+                        stroke="url(#ringGrad)" filter="url(#ringGlow)"
+                        stroke-dasharray="779.115" stroke-dashoffset="779.115" />
+              </svg>
+
+              <div class="timer-core">
+                <div class="live-tree-box" id="live-tree-box" title="Copacul tău crește pe măsură ce înveți!"></div>
+
+                <div class="status-badge">
+                  <span class="status-dot"></span>
+                  <span id="status-text">PREGĂTIT</span>
+                </div>
+
+                <div class="timer-digits" id="timer-display">00:00:00</div>
+
+                <div class="timer-sub" id="timer-sub">Cronometru progresiv · fără limită</div>
+
+                <div class="pause-pill hidden" id="pause-pill">
+                  <span class="pause-dot"></span>
+                  <span>Pauză: <strong id="pause-live-time">00:00</strong></span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Action Controls -->
+            <div class="timer-controls">
+              <button class="btn-primary" id="btn-start">
+                <span>▶</span>
+                <span id="btn-start-txt">Începe sesiunea</span>
+                <kbd>Space</kbd>
+              </button>
+              <button class="btn-amber hidden" id="btn-pause">
+                <span>⏸</span><span>Pauză</span><kbd>Space</kbd>
+              </button>
+              <button class="btn-primary hidden" id="btn-resume">
+                <span>▶</span><span>Continuă</span><kbd>Space</kbd>
+              </button>
+              <button class="btn-emerald hidden" id="btn-finish">
+                <span>✓</span><span id="btn-finish-txt">Finalizează</span><kbd>Enter</kbd>
+              </button>
+              <button class="btn-ghost-danger hidden" id="btn-discard" title="Renunță la sesiunea curentă">↺</button>
+            </div>
+
+            <!-- Quick Sound + Quote Strip -->
+            <div class="quick-strip">
+              <button class="quick-chip glass" id="btn-quick-sound">
+                <span>🌧️</span>
+                <span id="quick-sound-label">Sunete oprite · Click pentru Ploaie &amp; Focus</span>
+              </button>
+            </div>
+            <div class="focus-quote" id="focus-quote"></div>
+          </div>
+        </section>
+
+        <!-- RIGHT SIDE PANEL: Sesiuni | Sunete | Spotify | Task-uri -->
+        <aside class="side-panel glass">
+          <div class="panel-tabs">
+            <button class="tab-btn active" data-tab="sessions">
+              Sesiuni <span class="tab-badge" id="tab-sessions-count">0</span>
+            </button>
+            <button class="tab-btn" data-tab="sounds">
+              Sunete <span class="tab-live-dot hidden" id="tab-sounds-dot"></span>
+            </button>
+            <button class="tab-btn" data-tab="spotify">
+              Spotify
+            </button>
+            <button class="tab-btn" data-tab="tasks">
+              Task-uri <span class="tab-badge" id="tab-tasks-count">0</span>
+            </button>
+          </div>
+
+          <!-- TAB 1: SESIUNI -->
+          <div class="tab-pane active" id="pane-sessions">
+            <div class="date-nav">
+              <button class="nav-arrow" id="btn-prev-day">‹</button>
+              <div class="date-nav-mid">
+                <strong id="selected-date-label">Azi</strong>
+                <span id="selected-date-iso">--</span>
+              </div>
+              <button class="nav-arrow" id="btn-next-day">›</button>
+              <button class="btn-mini-accent hidden" id="btn-jump-today">Azi</button>
+            </div>
+
+            <div class="scroll-list" id="sessions-list"></div>
+
+            <div class="day-footer">
+              <div class="df-box"><span>Total</span><strong id="day-sum-total">0m</strong></div>
+              <div class="df-box"><span>Medie</span><strong id="day-sum-avg">0m</strong></div>
+              <div class="df-box"><span>Pauze</span><strong id="day-sum-pause">0m</strong></div>
+            </div>
+
+            <button class="btn-export-quick" id="btn-quick-day-pdf">
+              📄 Exportă PDF pentru această zi
+            </button>
+          </div>
+
+          <!-- TAB 2: SUNETE AMBIENTALE -->
+          <div class="tab-pane" id="pane-sounds">
+            <div class="master-bar">
+              <button class="mute-btn" id="btn-master-mute" title="Mut / Sunet (M)">🔊</button>
+              <div class="master-col">
+                <div class="master-head"><span>Volum general</span><span id="master-vol-pct">75%</span></div>
+                <input type="range" id="slider-master" class="styled-range" min="0" max="100" value="75" />
+              </div>
+            </div>
+
+            <div class="mini-label">Mixuri rapide</div>
+            <div class="presets-grid">
+              <button class="preset-chip" data-preset="rain-focus">🌧️ Ploaie &amp; Focus</button>
+              <button class="preset-chip" data-preset="storm-night">⛈️ Furtună Nocturnă</button>
+              <button class="preset-chip" data-preset="deep-focus">🧠 Focus Profund</button>
+              <button class="preset-chip" data-preset="cozy-cabin">🔥 Șemineu Cozy</button>
+              <button class="preset-chip" data-preset="ocean-flow">🌊 Flux Marin</button>
+              <button class="preset-chip danger" data-preset="silence">🔇 Liniște</button>
+            </div>
+
+            <div class="binaural-row">
+              <span>Unde concentrare:</span>
+              <div class="bin-group">
+                <button class="bin-pill active" data-binaural="gamma">40Hz</button>
+                <button class="bin-pill" data-binaural="beta">14Hz</button>
+                <button class="bin-pill" data-binaural="alpha">10Hz</button>
+              </div>
+            </div>
+
+            <div class="scroll-list" id="channels-list"></div>
+
+            <div class="toggles-footer">
+              <label class="toggle-row">
+                <span>Diminuează sunetul în pauză</span>
+                <input type="checkbox" id="chk-duck-pause" checked />
+                <span class="switch"></span>
+              </label>
+              <label class="toggle-row">
+                <span>Efecte sonore UI</span>
+                <input type="checkbox" id="chk-sfx" checked />
+                <span class="switch"></span>
+              </label>
+            </div>
+          </div>
+
+          <!-- TAB 3: SPOTIFY -->
+          <div class="tab-pane" id="pane-spotify">
+            <div class="spotify-header-card">
+              <div class="sp-brand">
+                <span class="sp-dot"></span>
+                <strong>Spotify Study Player</strong>
+              </div>
+              <p class="sp-desc">Lipește orice link de playlist/album/piesă Spotify sau alege un mix de studiu.</p>
+              <div class="sp-input-row">
+                <input type="text" id="input-spotify-url" class="text-input" placeholder="https://open.spotify.com/playlist/..." />
+                <button class="btn-mini-accent" id="btn-add-spotify">Redă</button>
+              </div>
+            </div>
+
+            <div class="mini-label">Playlist-uri salvate &amp; recomandate</div>
+            <div class="sp-chips" id="spotify-presets"></div>
+
+            <div class="sp-embed-wrap" id="spotify-embed-wrap">
+              <!-- Live Spotify iframe injected here -->
+            </div>
+
+            <div class="sp-oauth-box">
+              <div class="sp-oauth-head">
+                <span id="spotify-account-status">Conectare cont Spotify (opțional)</span>
+                <button class="link-btn" id="btn-spotify-connect">Conectează OAuth</button>
+              </div>
+              <div id="spotify-user-playlists" class="sp-user-pl hidden"></div>
+            </div>
+          </div>
+
+          <!-- TAB 4: TASK-URI SESIUNE -->
+          <div class="tab-pane" id="pane-tasks">
+            <div class="task-add-row">
+              <input type="text" id="input-new-task" class="text-input" placeholder="Adaugă un obiectiv rapid de studiu..." maxlength="90" />
+              <button class="btn-mini-accent" id="btn-add-task">+</button>
+            </div>
+            <div class="scroll-list" id="tasks-list"></div>
+            <div class="tasks-foot">
+              <span id="tasks-progress-lbl">0 / 0 finalizate</span>
+              <button class="link-btn" id="btn-clear-done-tasks">Șterge bifate</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </main>
+
+    <!-- =================================================================
+         VIEW 2: PĂDUREA MEA (FOREST GARDEN & TREE SHOP)
+         ================================================================= -->
+    <main class="view-container" id="view-forest">
+      <div class="page-wrap">
+        <div class="forest-header glass">
+          <div class="fh-left">
+            <div class="fh-level-badge" id="forest-level-badge">Nv. 1</div>
+            <div>
+              <h1 id="forest-level-title">Pădurea Ta de Studiu</h1>
+              <p id="forest-level-sub">Fiecare sesiune plantează un copac unic și îți aduce monede.</p>
+              <div class="xp-bar-wrap">
+                <div class="xp-track"><div class="xp-fill" id="forest-xp-fill" style="width:0%"></div></div>
+                <span id="forest-xp-txt">0 / 60 min până la nivelul următor</span>
+              </div>
+            </div>
+          </div>
+          <div class="fh-stats">
+            <div class="fh-stat"><strong id="forest-stat-trees">0</strong><span>Copaci</span></div>
+            <div class="fh-stat"><strong id="forest-stat-coins">🪙 0</strong><span>Monede</span></div>
+            <div class="fh-stat"><strong id="forest-stat-hours">0h</strong><span>Total studiat</span></div>
+          </div>
+        </div>
+
+        <!-- Forest Period Filter -->
+        <div class="section-bar">
+          <h2>Grădina Virtuală</h2>
+          <div class="seg-group" id="forest-range-group">
+            <button class="seg-pill active" data-frange="day">Azi</button>
+            <button class="seg-pill" data-frange="week">7 zile</button>
+            <button class="seg-pill" data-frange="month">Lună</button>
+            <button class="seg-pill" data-frange="year">An</button>
+            <button class="seg-pill" data-frange="all">Toți</button>
+          </div>
+        </div>
+
+        <div class="forest-meadow glass" id="forest-meadow"></div>
+
+        <div class="section-bar" style="margin-top:20px;">
+          <h2>Magazin de Specii (Deblochează cu Monede)</h2>
+          <span class="muted-note">Câștigi 2 monede / minut studiat (+bonus pentru sesiuni lungi!)</span>
+        </div>
+        <div class="species-grid" id="species-shop-grid"></div>
+
+        <div class="section-bar" style="margin-top:20px;">
+          <h2>Realizări &amp; Insigne</h2>
+        </div>
+        <div class="achievements-grid" id="achievements-grid"></div>
+      </div>
+    </main>
+
+    <!-- =================================================================
+         VIEW 3: STATISTICI & ANALYTICS
+         ================================================================= -->
+    <main class="view-container" id="view-analytics">
+      <div class="page-wrap">
+        <div class="analytics-kpis">
+          <div class="a-kpi glass"><span>Total general</span><strong id="an-total">0h 00m</strong><small id="an-sessions">0 sesiuni</small></div>
+          <div class="a-kpi glass"><span>Serie curentă</span><strong id="an-streak">0 zile</strong><small id="an-best-streak">Record: 0 zile</small></div>
+          <div class="a-kpi glass"><span>Media / zi activă</span><strong id="an-avg">0m</strong><small id="an-active-days">0 zile active</small></div>
+          <div class="a-kpi glass"><span>Ora ta de vârf</span><strong id="an-peak-hour">--:--</strong><small>cel mai productiv interval</small></div>
+        </div>
+
+        <!-- 365-Day GitHub-Style Study Heatmap -->
+        <div class="card-block glass">
+          <div class="cb-head">
+            <h2>Hartă anuală de consistență (ultimele 365 zile)</h2>
+            <div class="heat-legend">
+              <span>Mai puțin</span>
+              <i class="hl l0"></i><i class="hl l1"></i><i class="hl l2"></i><i class="hl l3"></i><i class="hl l4"></i>
+              <span>Mai mult</span>
+            </div>
+          </div>
+          <div class="heatmap-scroll">
+            <div class="heatmap-grid" id="heatmap-grid"></div>
+          </div>
+        </div>
+
+        <div class="two-col-cards">
+          <div class="card-block glass">
+            <div class="cb-head"><h2>Distribuție pe Tag-uri</h2></div>
+            <div id="an-tag-bars" class="tag-bars-list"></div>
+          </div>
+          <div class="card-block glass">
+            <div class="cb-head"><h2>Ultimele 14 zile</h2></div>
+            <div id="an-14d-chart" class="mini-bar-chart"></div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- =================================================================
+         VIEW 4: TRANSCRIPT PDF MULTI-PERIOADĂ
+         ================================================================= -->
+    <main class="view-container" id="view-transcript">
+      <div class="page-wrap">
+        <div class="transcript-panel glass">
+          <div class="tp-header">
+            <div>
+              <h1>Transcript Oficial de Studiu (PDF)</h1>
+              <p>Generează rapoarte detaliate pe 1 zi, 7 zile, 1 lună, 3 luni, 6 luni, 1 an sau interval personalizat.</p>
+            </div>
+            <div class="tp-actions">
+              <button class="btn-primary" id="btn-download-transcript-pdf">📥 Descarcă PDF</button>
+              <button class="btn-subtle" id="btn-print-transcript-pdf">🖨️ Print / PDF HD</button>
+              <button class="btn-subtle" id="btn-download-csv">📊 Export CSV</button>
+            </div>
+          </div>
+
+          <div class="tp-filters">
+            <div class="tp-group">
+              <label>Perioadă transcript</label>
+              <div class="period-pills" id="transcript-period-pills">
+                <button class="seg-pill active" data-period="day">Azi (1 zi)</button>
+                <button class="seg-pill" data-period="7d">7 zile</button>
+                <button class="seg-pill" data-period="1m">1 Lună</button>
+                <button class="seg-pill" data-period="3m">3 Luni</button>
+                <button class="seg-pill" data-period="6m">6 Luni</button>
+                <button class="seg-pill" data-period="1y">1 An</button>
+                <button class="seg-pill" data-period="all">Tot timpul</button>
+                <button class="seg-pill" data-period="custom">Personalizat</button>
+              </div>
+            </div>
+
+            <div class="tp-custom-dates hidden" id="transcript-custom-dates">
+              <div>
+                <label for="tr-start-date">De la</label>
+                <input type="date" id="tr-start-date" class="text-input" />
+              </div>
+              <div>
+                <label for="tr-end-date">Până la</label>
+                <input type="date" id="tr-end-date" class="text-input" />
+              </div>
+            </div>
+
+            <div class="tp-group">
+              <label for="tr-tag-filter">Filtrează după Tag</label>
+              <select id="tr-tag-filter" class="text-input select-input">
+                <option value="all">Toate tag-urile</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="tp-preview-head">
+            <span>Previzualizare document</span>
+            <strong id="tr-preview-filename">--</strong>
+          </div>
+          <div class="tp-preview-paper" id="transcript-preview-box"></div>
+        </div>
+      </div>
+    </main>
+
+    <!-- =================================================================
+         VIEW 5: PERSONALIZARE AVANSATĂ (WALLPAPERS, TEME, TAG-URI, FX)
+         ================================================================= -->
+    <main class="view-container" id="view-customize">
+      <div class="page-wrap">
+        <div class="custom-grid">
+          <!-- Wallpaper Studio -->
+          <div class="card-block glass">
+            <div class="cb-head"><h2>🖼️ Wallpaper &amp; Fundal</h2></div>
+            <div class="wallpaper-gallery" id="wallpaper-gallery"></div>
+
+            <div class="wp-upload-row">
+              <label class="btn-subtle upload-btn">
+                📁 Încarcă imagine din dispozitiv
+                <input type="file" id="input-wp-file" accept="image/*" hidden />
+              </label>
+              <button class="btn-subtle" id="btn-wp-clear">Resetează</button>
+            </div>
+
+            <div class="sp-input-row" style="margin-top:8px;">
+              <input type="text" id="input-wp-url" class="text-input" placeholder="Sau lipește un URL de imagine (https://...)" />
+              <button class="btn-mini-accent" id="btn-wp-url">Aplică</button>
+            </div>
+
+            <div class="sliders-stack">
+              <div class="sl-item">
+                <div class="sl-head"><span>Blur fundal</span><strong id="lbl-wp-blur">0px</strong></div>
+                <input type="range" id="slider-wp-blur" class="styled-range" min="0" max="24" value="0" />
+              </div>
+              <div class="sl-item">
+                <div class="sl-head"><span>Întunecare fundal (Contrast)</span><strong id="lbl-wp-dim">42%</strong></div>
+                <input type="range" id="slider-wp-dim" class="styled-range" min="0" max="85" value="42" />
+              </div>
+              <div class="sl-item">
+                <div class="sl-head"><span>Opacitate carduri Glass</span><strong id="lbl-glass-op">60%</strong></div>
+                <input type="range" id="slider-glass-op" class="styled-range" min="20" max="90" value="60" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Colors, Fonts & Ring Style -->
+          <div class="card-block glass">
+            <div class="cb-head"><h2>🎨 Culori, Font &amp; Stil Ceas</h2></div>
+            <div class="mini-label">Palete rapide</div>
+            <div class="palette-grid" id="palette-grid"></div>
+
+            <div class="custom-color-row">
+              <label>Culoare accent personalizată:</label>
+              <input type="color" id="input-custom-accent" value="#6366f1" />
+            </div>
+
+            <div class="mini-label">Font cronometru</div>
+            <div class="seg-group" id="font-style-group">
+              <button class="seg-pill active" data-font="modern">Modern</button>
+              <button class="seg-pill" data-font="mono">Tech Mono</button>
+              <button class="seg-pill" data-font="space">Geometric</button>
+              <button class="seg-pill" data-font="serif">Editorial</button>
+            </div>
+
+            <div class="mini-label" style="margin-top:12px;">Stil inel cronometru</div>
+            <div class="seg-group" id="ring-style-group">
+              <button class="seg-pill active" data-ring="neon">Neon Glow</button>
+              <button class="seg-pill" data-ring="minimal">Minimal</button>
+              <button class="seg-pill" data-ring="clean">Fără inel</button>
+            </div>
+
+            <div class="sl-item" style="margin-top:14px;">
+              <div class="sl-head"><span>Obiectiv zilnic de studiu</span><strong id="lbl-daily-goal">2h 00m</strong></div>
+              <input type="range" id="slider-daily-goal" class="styled-range" min="15" max="720" step="15" value="120" />
+            </div>
+
+            <div class="toggles-footer" style="margin-top:12px;">
+              <label class="toggle-row">
+                <span>Arată copacul viu în cronometru</span>
+                <input type="checkbox" id="chk-show-tree" checked />
+                <span class="switch"></span>
+              </label>
+              <label class="toggle-row">
+                <span>Arată citate motivaționale</span>
+                <input type="checkbox" id="chk-show-quotes" checked />
+                <span class="switch"></span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Special FX Studio -->
+          <div class="card-block glass">
+            <div class="cb-head"><h2>✨ Efecte Speciale (60 FPS)</h2></div>
+            <div class="fx-grid" id="fx-mode-grid">
+              <button class="fx-card active" data-fx="aurora"><span>🌌</span><strong>Auroră</strong></button>
+              <button class="fx-card" data-fx="rain"><span>🌧️</span><strong>Ploaie</strong></button>
+              <button class="fx-card" data-fx="fireflies"><span>✨</span><strong>Licurici</strong></button>
+              <button class="fx-card" data-fx="cosmos"><span>🌠</span><strong>Cosmos</strong></button>
+              <button class="fx-card" data-fx="sakura"><span>🌸</span><strong>Petale</strong></button>
+              <button class="fx-card" data-fx="off"><span>🌑</span><strong>Oprit</strong></button>
+            </div>
+
+            <div class="mini-label" style="margin-top:10px;">Intensitate</div>
+            <div class="seg-group" id="fx-intensity-group">
+              <button class="seg-pill" data-intensity="low">Discret</button>
+              <button class="seg-pill active" data-intensity="medium">Echilibrat</button>
+              <button class="seg-pill" data-intensity="high">Intens</button>
+            </div>
+
+            <div class="toggles-footer" style="margin-top:12px;">
+              <label class="toggle-row">
+                <span>Strat ploaie peste efectul curent</span>
+                <input type="checkbox" id="chk-rain-overlay" />
+                <span class="switch"></span>
+              </label>
+              <label class="toggle-row">
+                <span>Artificii &amp; unde de celebrare</span>
+                <input type="checkbox" id="chk-celebrations" checked />
+                <span class="switch"></span>
+              </label>
+            </div>
+            <button class="btn-subtle full-w" id="btn-test-burst" style="margin-top:12px;">🎆 Testează artificiile</button>
+          </div>
+
+          <!-- Custom Tags Manager (Forest-style!) -->
+          <div class="card-block glass">
+            <div class="cb-head"><h2>🏷️ Tag-urile Tale (stil Forest)</h2></div>
+            <p class="muted-note" style="margin-bottom:10px;">Creează etichete colorate pentru materii, proiecte sau obiceiuri. Folosirea lor la sesiuni rămâne complet opțională!</p>
+            <div class="tag-create-form">
+              <input type="text" id="input-tag-emoji" class="text-input emoji-in" value="📚" maxlength="4" title="Emoji" />
+              <input type="text" id="input-tag-name" class="text-input" placeholder="Nume tag (ex: Programare, Examene...)" maxlength="28" />
+              <input type="color" id="input-tag-color" value="#6366f1" title="Culoare tag" />
+              <button class="btn-mini-accent" id="btn-create-tag">Adaugă</button>
+            </div>
+            <div class="tags-manage-list" id="tags-manage-list"></div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Mobile Bottom Navigation -->
+    <nav class="mobile-nav glass">
+      <button class="mnav-btn active" data-view="study"><span>⏱️</span><small>Studiu</small></button>
+      <button class="mnav-btn" data-view="forest"><span>🌳</span><small>Pădure</small></button>
+      <button class="mnav-btn" data-view="analytics"><span>📊</span><small>Stats</small></button>
+      <button class="mnav-btn" data-view="transcript"><span>📄</span><small>PDF</small></button>
+      <button class="mnav-btn" data-view="customize"><span>🎨</span><small>Stil</small></button>
+    </nav>
+  </div>
+
+  <!-- =================================================================
+       MODALS
+       ================================================================= -->
+  <!-- Tag Picker Popover Modal -->
+  <div class="modal-backdrop hidden" id="modal-tag-picker">
+    <div class="modal-card glass">
+      <div class="modal-head">
+        <h3>🏷️ Alege Tag pentru Sesiune</h3>
+        <button class="icon-close" data-close-modal="modal-tag-picker">✕</button>
+      </div>
+      <div class="picker-list" id="modal-tag-list"></div>
+      <div class="tag-create-form" style="margin-top:12px;">
+        <input type="text" id="quick-tag-emoji" class="text-input emoji-in" value="✨" maxlength="4" />
+        <input type="text" id="quick-tag-name" class="text-input" placeholder="Creează tag nou..." maxlength="28" />
+        <input type="color" id="quick-tag-color" value="#06b6d4" />
+        <button class="btn-mini-accent" id="btn-quick-create-tag">+</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tree Species Picker Modal -->
+  <div class="modal-backdrop hidden" id="modal-tree-picker">
+    <div class="modal-card glass modal-wide">
+      <div class="modal-head">
+        <h3>🌱 Alege Copacul de Plantat</h3>
+        <button class="icon-close" data-close-modal="modal-tree-picker">✕</button>
+      </div>
+      <div class="tree-picker-grid" id="modal-tree-grid"></div>
+    </div>
+  </div>
+
+  <!-- Pomodoro Settings Modal -->
+  <div class="modal-backdrop hidden" id="modal-pomo">
+    <div class="modal-card glass">
+      <div class="modal-head">
+        <h3>🍅 Setări Pomodoro</h3>
+        <button class="icon-close" data-close-modal="modal-pomo">✕</button>
+      </div>
+      <div class="pomo-form">
+        <div class="pf-row"><label>Durată Focus (minute)</label><input type="number" id="in-pomo-focus" class="text-input num-in" min="1" max="180" value="25" /></div>
+        <div class="pf-row"><label>Pauză scurtă (minute)</label><input type="number" id="in-pomo-short" class="text-input num-in" min="1" max="60" value="5" /></div>
+        <div class="pf-row"><label>Pauză lungă (minute)</label><input type="number" id="in-pomo-long" class="text-input num-in" min="1" max="90" value="15" /></div>
+        <div class="pf-row"><label>Cicluri până la pauza lungă</label><input type="number" id="in-pomo-cycles" class="text-input num-in" min="2" max="10" value="4" /></div>
+        <label class="toggle-row" style="margin-top:6px;">
+          <span>Pornește automat pauza după Focus</span>
+          <input type="checkbox" id="chk-pomo-autobreak" />
+          <span class="switch"></span>
+        </label>
+        <div class="pomo-presets-row">
+          <button class="preset-chip" data-pp="25,5,15">Clasic 25/5</button>
+          <button class="preset-chip" data-pp="50,10,20">Deep 50/10</button>
+          <button class="preset-chip" data-pp="45,10,20">Universitar 45/10</button>
+        </div>
+        <button class="btn-primary full-w" id="btn-save-pomo" style="justify-content:center; margin-top:8px;">Salvează setările</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Firebase Cloud Auth Modal -->
+  <div class="modal-backdrop hidden" id="modal-auth">
+    <div class="modal-card glass">
+      <div class="modal-head">
+        <h3>☁️ Sincronizare Google Firebase</h3>
+        <button class="icon-close" data-close-modal="modal-auth">✕</button>
+      </div>
+
+      <div id="auth-signed-out-view">
+        <p class="auth-desc">
+          Conectează-te pentru a salva permanent sesiunile, pădurea, tag-urile și setările în <strong>Google Cloud Firestore (Production Mode — datele NU expiră!)</strong> și pentru a le accesa de pe orice dispozitiv.
+        </p>
+
+        <button class="btn-google" id="btn-google-signin">
+          <svg viewBox="0 0 24 24" width="18" height="18"><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58l3.71 2.88c2.16-2 3.71-4.95 3.71-8.7z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#34A853" d="M12 23c3.24 0 5.95-1.08 7.93-2.91l-3.71-2.88c-1.08.72-2.45 1.16-4.22 1.16-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/></svg>
+          <span>Continuă cu Google</span>
+        </button>
+
+        <div class="auth-divider"><span>sau cu Email și Parolă</span></div>
+
+        <div class="auth-form">
+          <input type="text" id="auth-name" class="text-input hidden" placeholder="Numele tău (pentru cont nou)" />
+          <input type="email" id="auth-email" class="text-input" placeholder="Email" />
+          <input type="password" id="auth-pass" class="text-input" placeholder="Parolă (min. 6 caractere)" />
+          <div class="auth-error hidden" id="auth-error"></div>
+          <button class="btn-primary full-w" id="btn-email-submit" style="justify-content:center;">Intră în cont</button>
+          <button class="link-btn" id="btn-toggle-auth-mode" style="margin-top:4px;">Nu ai cont? Creează cont nou</button>
+        </div>
+      </div>
+
+      <div id="auth-signed-in-view" class="hidden">
+        <div class="profile-card">
+          <div class="profile-avatar" id="profile-avatar">👤</div>
+          <div>
+            <strong id="profile-name">Utilizator</strong>
+            <div class="muted-note" id="profile-email">--</div>
+            <div class="sync-badge-ok">✓ Sincronizare activă Google Cloud Firestore</div>
+          </div>
+        </div>
+        <p class="muted-note" style="margin:12px 0;">Toate sesiunile, copacii, monedele, tag-urile și preferințele tale sunt salvate permanent și sincronizate în timp real pe toate dispozitivele.</p>
+        <button class="btn-danger-soft full-w" id="btn-logout">Deconectează-te</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Spotify OAuth PKCE Connect Modal -->
+  <div class="modal-backdrop hidden" id="modal-spotify-oauth">
+    <div class="modal-card glass">
+      <div class="modal-head">
+        <h3>🎧 Conectează contul tău Spotify</h3>
+        <button class="icon-close" data-close-modal="modal-spotify-oauth">✕</button>
+      </div>
+      <p class="auth-desc">
+        Poți reda deja orice playlist lipind link-ul direct în tab-ul Spotify! Dacă vrei să-ți încarci automat toate playlist-urile personale din contul tău Spotify, introdu un <strong>Spotify Client ID</strong> (gratuit din <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">Spotify Developer Dashboard</a>) cu Redirect URI:
+      </p>
+      <div class="code-copy-box">
+        <code id="spotify-redirect-uri">--</code>
+      </div>
+      <input type="text" id="input-spotify-client-id" class="text-input" placeholder="Spotify Client ID (32 caractere)" style="margin:10px 0;" />
+      <button class="btn-primary full-w" id="btn-start-spotify-oauth" style="justify-content:center;">Conectează cu Spotify</button>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <!-- Scripts -->
+  <script type="module" src="cloud-sync.js"></script>
+  <script src="trees.js"></script>
+  <script src="audio-engine.js"></script>
+  <script src="fx-engine.js"></script>
+  <script src="transcript-pdf.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

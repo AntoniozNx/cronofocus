@@ -1,0 +1,17 @@
+{
+  "name": "Cronometru Focus — Studiu, Pădure & Transcript",
+  "short_name": "CronoFocus",
+  "description": "Cronometru progresiv & Pomodoro, Pădure virtuală cu tag-uri, sunete ambientale, Spotify, wallpaper-uri, transcript PDF și sincronizare Firebase.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#060913",
+  "theme_color": "#6366f1",
+  "icons": [
+    {
+      "src": "favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
