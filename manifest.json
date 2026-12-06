@@ -1,10 +1,10 @@
 {
-  "name": "Cronometru Focus — Studiu, Pădure & Transcript",
-  "short_name": "CronoFocus",
-  "description": "Cronometru progresiv & Pomodoro, Pădure virtuală cu tag-uri, sunete ambientale, Spotify, wallpaper-uri, transcript PDF și sincronizare Firebase.",
+  "name": "ChronoOS — Workspace Individual de Studiu, Focus & Analytics",
+  "short_name": "ChronoOS",
+  "description": "Workspace individual de studiu cu 3 motoare de focus, tag-uri individuale, Kanban, notițe, constelații astrale, Spotify/YouTube, transcript PDF și sincronizare Firebase.",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#060913",
+  "background_color": "#050812",
   "theme_color": "#6366f1",
   "icons": [
     {

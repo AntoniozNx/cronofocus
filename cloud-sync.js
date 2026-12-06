@@ -19,17 +19,19 @@ import {
   collection,
   setDoc,
   deleteDoc,
-  onSnapshot,
-  writeBatch,
-  getDocs,
-  getDoc
+  onSnapshot
 } from "https://www.gstatic.com/firebasejs/11.3.1/firebase-firestore.js";
 import { FIREBASE_CONFIG, isFirebaseConfigured } from "./firebase-config.js";
 
 /**
- * Permanent Google Firebase Cloud Sync + Offline Cache + IndexedDB Wallpaper Store
- * Security model: /users/{uid}/sessions/{sessionId} & /users/{uid}/meta/profile
- * Production Firestore rules ensure data NEVER expires and is private to each signed-in user.
+ * Strict Per-User Isolated Cloud Sync (Google Firebase Production Mode)
+ * Every user has completely isolated subcollections:
+ *   /users/{uid}/profile/main
+ *   /users/{uid}/tags/{tagId}
+ *   /users/{uid}/sessions/{sessionId}
+ *   /users/{uid}/tasks/{taskId}
+ *   /users/{uid}/notes/{noteId}
+ * Zero global tags, zero shared state between users.
  */
 class CloudSyncManager {
   constructor() {
@@ -37,14 +39,16 @@ class CloudSyncManager {
     this.auth = null;
     this.db = null;
     this.user = null;
-    this.unsubSessions = null;
-    this.unsubMeta = null;
+    this.unsubs = [];
     this.configured = isFirebaseConfigured();
 
     this.callbacks = {
-      onAuthChange: null,
+      onAuthReady: null,
+      onProfileSync: null,
+      onTagsSync: null,
       onSessionsSync: null,
-      onMetaSync: null,
+      onTasksSync: null,
+      onNotesSync: null,
       onSyncStatus: null
     };
   }
@@ -53,43 +57,41 @@ class CloudSyncManager {
     this.callbacks = { ...this.callbacks, ...callbacks };
 
     if (!this.configured) {
-      this._emitStatus("local", "Mod local (fără Firebase configurat)");
+      this._emitStatus("local", "Mod local izolat");
+      if (this.callbacks.onAuthReady) this.callbacks.onAuthReady(null);
       return false;
     }
 
     try {
       this.app = initializeApp(FIREBASE_CONFIG);
       this.auth = getAuth(this.app);
-
-      // Persistent offline Firestore cache across tabs & devices
       this.db = initializeFirestore(this.app, {
         localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
       });
 
-      // Handle mobile redirect sign-in results silently
       getRedirectResult(this.auth).catch(() => {});
 
-      onAuthStateChanged(this.auth, async (user) => {
+      onAuthStateChanged(this.auth, (user) => {
         this.user = user;
-        this._detachListeners();
+        this._detachAll();
 
         if (user) {
-          this._emitStatus("syncing", "Sincronizare Firebase...");
-          await this._migrateLocalToCloudIfEmpty(user.uid);
-          this._attachListeners(user.uid);
+          this._emitStatus("syncing", "Sincronizare cont individual...");
+          this._attachUserCollections(user.uid);
         } else {
-          this._emitStatus("local", "Neconectat · Salvare locală");
+          this._emitStatus("signed-out", "Neautentificat");
         }
 
-        if (this.callbacks.onAuthChange) {
-          this.callbacks.onAuthChange(user);
+        if (this.callbacks.onAuthReady) {
+          this.callbacks.onAuthReady(user);
         }
       });
 
       return true;
     } catch (err) {
       console.error("Firebase init error:", err);
-      this._emitStatus("error", "Eroare conectare Firebase");
+      this._emitStatus("error", "Eroare inițializare Firebase");
+      if (this.callbacks.onAuthReady) this.callbacks.onAuthReady(null);
       return false;
     }
   }
@@ -98,72 +100,72 @@ class CloudSyncManager {
     if (this.callbacks.onSyncStatus) this.callbacks.onSyncStatus(state, label);
   }
 
-  _detachListeners() {
-    if (this.unsubSessions) { this.unsubSessions(); this.unsubSessions = null; }
-    if (this.unsubMeta) { this.unsubMeta(); this.unsubMeta = null; }
-  }
-
-  _attachListeners(uid) {
-    const sessionsRef = collection(this.db, "users", uid, "sessions");
-    this.unsubSessions = onSnapshot(
-      sessionsRef,
-      (snap) => {
-        const list = [];
-        snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
-        list.sort((a, b) => (a.startTime || "").localeCompare(b.startTime || ""));
-        this._emitStatus("synced", "Sincronizat în Google Cloud");
-        if (this.callbacks.onSessionsSync) this.callbacks.onSessionsSync(list);
-      },
-      (err) => {
-        console.error("Firestore sessions listener error:", err);
-        this._emitStatus("error", "Eroare sincronizare Firestore");
-      }
-    );
-
-    const metaRef = doc(this.db, "users", uid, "meta", "profile");
-    this.unsubMeta = onSnapshot(
-      metaRef,
-      (snap) => {
-        if (snap.exists() && this.callbacks.onMetaSync) {
-          this.callbacks.onMetaSync(snap.data());
-        }
-      },
-      (err) => console.error("Firestore meta listener error:", err)
-    );
-  }
-
-  async _migrateLocalToCloudIfEmpty(uid) {
-    try {
-      const localSessions = JSON.parse(localStorage.getItem("cf_sessions") || "[]");
-      const localMeta = JSON.parse(localStorage.getItem("cf_meta") || "null");
-
-      const cloudSessionsSnap = await getDocs(collection(this.db, "users", uid, "sessions"));
-      const cloudMetaSnap = await getDoc(doc(this.db, "users", uid, "meta", "profile"));
-
-      const batch = writeBatch(this.db);
-      let ops = 0;
-
-      if (localSessions.length > 0 && cloudSessionsSnap.empty) {
-        for (const s of localSessions) {
-          const ref = doc(this.db, "users", uid, "sessions", s.id);
-          batch.set(ref, s);
-          ops++;
-        }
-      }
-
-      if (localMeta && !cloudMetaSnap.exists()) {
-        batch.set(doc(this.db, "users", uid, "meta", "profile"), localMeta, { merge: true });
-        ops++;
-      }
-
-      if (ops > 0) await batch.commit();
-    } catch (err) {
-      console.warn("Local-to-cloud migration skipped:", err);
+  _detachAll() {
+    while (this.unsubs.length) {
+      const fn = this.unsubs.pop();
+      try { fn(); } catch (_) {}
     }
   }
 
+  _attachUserCollections(uid) {
+    // 1. Individual Profile & Settings
+    this.unsubs.push(
+      onSnapshot(doc(this.db, "users", uid, "profile", "main"), (snap) => {
+        this._emitStatus("synced", "Salvat individual în Cloud");
+        if (this.callbacks.onProfileSync) {
+          this.callbacks.onProfileSync(snap.exists() ? snap.data() : null);
+        }
+      }, (err) => {
+        console.error("Profile sync error:", err);
+        this._emitStatus("error", "Eroare sincronizare profil");
+      })
+    );
+
+    // 2. Individual User Tags (/users/{uid}/tags/{tagId})
+    this.unsubs.push(
+      onSnapshot(collection(this.db, "users", uid, "tags"), (snap) => {
+        const list = [];
+        snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+        list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+        if (this.callbacks.onTagsSync) this.callbacks.onTagsSync(list);
+      })
+    );
+
+    // 3. Individual Study Sessions (/users/{uid}/sessions/{sessionId})
+    this.unsubs.push(
+      onSnapshot(collection(this.db, "users", uid, "sessions"), (snap) => {
+        const list = [];
+        snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+        list.sort((a, b) => (a.startTime || "").localeCompare(b.startTime || ""));
+        this._emitStatus("synced", "Salvat individual în Cloud");
+        if (this.callbacks.onSessionsSync) this.callbacks.onSessionsSync(list);
+      })
+    );
+
+    // 4. Individual Kanban Tasks (/users/{uid}/tasks/{taskId})
+    this.unsubs.push(
+      onSnapshot(collection(this.db, "users", uid, "tasks"), (snap) => {
+        const list = [];
+        snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+        list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        if (this.callbacks.onTasksSync) this.callbacks.onTasksSync(list);
+      })
+    );
+
+    // 5. Individual Study Notes (/users/{uid}/notes/{noteId})
+    this.unsubs.push(
+      onSnapshot(collection(this.db, "users", uid, "notes"), (snap) => {
+        const list = [];
+        snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+        list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        if (this.callbacks.onNotesSync) this.callbacks.onNotesSync(list);
+      })
+    );
+  }
+
+  // Auth methods
   async signInGoogle() {
-    if (!this.auth) throw new Error("Firebase nu este configurat încă.");
+    if (!this.auth) throw new Error("Firebase nu este disponibil.");
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: "select_account" });
     try {
@@ -177,12 +179,12 @@ class CloudSyncManager {
   }
 
   async signInEmail(email, password) {
-    if (!this.auth) throw new Error("Firebase nu este configurat încă.");
+    if (!this.auth) throw new Error("Firebase nu este disponibil.");
     return await signInWithEmailAndPassword(this.auth, email, password);
   }
 
   async registerEmail(email, password, displayName) {
-    if (!this.auth) throw new Error("Firebase nu este configurat încă.");
+    if (!this.auth) throw new Error("Firebase nu este disponibil.");
     const cred = await createUserWithEmailAndPassword(this.auth, email, password);
     if (displayName && cred.user) {
       await updateProfile(cred.user, { displayName });
@@ -192,45 +194,39 @@ class CloudSyncManager {
 
   async logout() {
     if (!this.auth) return;
+    this._detachAll();
     await signOut(this.auth);
   }
 
-  async saveSession(session) {
+  // Individual Document CRUD
+  async saveProfile(profileData) {
     if (!this.user || !this.db) return;
-    this._emitStatus("syncing", "Se salvează în cloud...");
-    const ref = doc(this.db, "users", this.user.uid, "sessions", session.id);
-    await setDoc(ref, session);
-    this._emitStatus("synced", "Sincronizat în Google Cloud");
+    this._emitStatus("syncing", "Se salvează...");
+    await setDoc(doc(this.db, "users", this.user.uid, "profile", "main"), {
+      ...profileData,
+      updatedAt: Date.now()
+    }, { merge: true });
+    this._emitStatus("synced", "Salvat individual în Cloud");
   }
 
-  async deleteSession(sessionId) {
-    if (!this.user || !this.db) return;
-    const ref = doc(this.db, "users", this.user.uid, "sessions", sessionId);
-    await deleteDoc(ref);
+  async saveItem(collectionName, item) {
+    if (!this.user || !this.db || !item || !item.id) return;
+    this._emitStatus("syncing", "Se salvează...");
+    await setDoc(doc(this.db, "users", this.user.uid, collectionName, item.id), item);
+    this._emitStatus("synced", "Salvat individual în Cloud");
   }
 
-  async saveMeta(meta) {
-    if (!this.user || !this.db) return;
-    // Strip any huge local base64 wallpaper (kept in IndexedDB per-device)
-    const cleanMeta = { ...meta };
-    if (cleanMeta.settings) {
-      cleanMeta.settings = { ...cleanMeta.settings };
-      if (typeof cleanMeta.settings.customWallpaperData === "string" && cleanMeta.settings.customWallpaperData.length > 50000) {
-        delete cleanMeta.settings.customWallpaperData;
-      }
-    }
-    const ref = doc(this.db, "users", this.user.uid, "meta", "profile");
-    await setDoc(ref, cleanMeta, { merge: true });
+  async deleteItem(collectionName, itemId) {
+    if (!this.user || !this.db || !itemId) return;
+    await deleteDoc(doc(this.db, "users", this.user.uid, collectionName, itemId));
   }
 }
 
-// =========================================================================
-// INDEXEDDB HELPER FOR HIGH-RES UPLOADED CUSTOM WALLPAPERS
-// =========================================================================
+// Per-user IndexedDB Wallpaper Store (keyed by uid so wallpapers are ALSO individual per user!)
 const WallpaperDB = {
   _open() {
     return new Promise((resolve, reject) => {
-      const req = indexedDB.open("CronoFocusWallpapers", 1);
+      const req = indexedDB.open("ChronoOSWallpapers", 1);
       req.onupgradeneeded = () => {
         if (!req.result.objectStoreNames.contains("wallpapers")) {
           req.result.createObjectStore("wallpapers");
@@ -240,21 +236,21 @@ const WallpaperDB = {
       req.onerror = () => reject(req.error);
     });
   },
-  async save(dataUrl) {
+  async save(uid, dataUrl) {
     const db = await this._open();
     return new Promise((resolve, reject) => {
       const tx = db.transaction("wallpapers", "readwrite");
-      tx.objectStore("wallpapers").put(dataUrl, "custom_bg");
+      tx.objectStore("wallpapers").put(dataUrl, `wp_${uid || "guest"}`);
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => reject(tx.error);
     });
   },
-  async load() {
+  async load(uid) {
     try {
       const db = await this._open();
       return await new Promise((resolve) => {
         const tx = db.transaction("wallpapers", "readonly");
-        const req = tx.objectStore("wallpapers").get("custom_bg");
+        const req = tx.objectStore("wallpapers").get(`wp_${uid || "guest"}`);
         req.onsuccess = () => resolve(req.result || null);
         req.onerror = () => resolve(null);
       });
@@ -262,11 +258,11 @@ const WallpaperDB = {
       return null;
     }
   },
-  async clear() {
+  async clear(uid) {
     try {
       const db = await this._open();
       const tx = db.transaction("wallpapers", "readwrite");
-      tx.objectStore("wallpapers").delete("custom_bg");
+      tx.objectStore("wallpapers").delete(`wp_${uid || "guest"}`);
     } catch (_) {}
   }
 };

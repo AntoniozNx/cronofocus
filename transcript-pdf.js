@@ -1,9 +1,9 @@
 'use strict';
 
 /**
- * Multi-Period Study Transcript PDF & CSV/JSON Exporter
- * Supports: 1 zi (Azi), 7 zile, 1 lună, 3 luni, 6 luni, 1 an, Tot istoricul, și Personalizat!
- * Renders full Romanian diacritics flawlessly via crisp A4 HTML -> downloadable PDF (html2pdf.js) or native Print-to-PDF.
+ * Multi-Period Study Transcript PDF, Print-HD & CSV/JSON Exporter (Study OS Edition)
+ * Supports: Azi (1 zi), 7 zile, 1 lună, 3 luni, 6 luni, 1 an, Tot istoricul, și Personalizat.
+ * Individual per-user tags, session titles/notes, focus quality ratings (1-5★), zero trees.
  */
 (function () {
   const RO_DAYS = ['Duminică', 'Luni', 'Marți', 'Miercuri', 'Joi', 'Vineri', 'Sâmbătă'];
@@ -14,26 +14,19 @@
   const RO_MONTHS_SHORT = ['Ian', 'Feb', 'Mar', 'Apr', 'Mai', 'Iun', 'Iul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   function pad2(n) { return String(n).padStart(2, '0'); }
-
-  function toKey(d) {
-    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-  }
-
+  function toKey(d) { return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; }
   function parseKey(key) {
     const [y, m, d] = String(key).split('-').map(Number);
     return new Date(y, (m || 1) - 1, d || 1);
   }
-
   function formatLongDate(key) {
     const d = parseKey(key);
     return `${RO_DAYS[d.getDay()]}, ${d.getDate()} ${RO_MONTHS[d.getMonth()]} ${d.getFullYear()}`;
   }
-
   function formatShortDate(key) {
     const d = parseKey(key);
     return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()}`;
   }
-
   function formatHuman(totalSeconds) {
     const s = Math.max(0, Math.round(totalSeconds || 0));
     const h = Math.floor(s / 3600);
@@ -43,13 +36,11 @@
     if (m > 0) return sec > 0 ? `${m}m ${pad2(sec)}s` : `${m}m`;
     return `${sec}s`;
   }
-
   function formatClock(iso) {
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return '--:--';
     return d.toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit', hour12: false });
   }
-
   function esc(str) {
     return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
@@ -58,12 +49,10 @@
     const now = new Date();
     const endKey = toKey(now);
     let start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    let label = 'Azi';
+    let label = formatLongDate(endKey);
     let slug = `${endKey} - ${RO_DAYS[now.getDay()]}`;
 
-    if (period === 'day') {
-      label = formatLongDate(endKey);
-    } else if (period === '7d') {
+    if (period === '7d') {
       start.setDate(start.getDate() - 6);
       label = 'Ultimele 7 zile';
       slug = `Transcript_7_Zile_${endKey}`;
@@ -90,7 +79,7 @@
     } else if (period === 'all') {
       const dates = allSessions.map((s) => s.date).filter(Boolean).sort();
       start = dates.length ? parseKey(dates[0]) : start;
-      label = 'Tot istoricul';
+      label = 'Tot istoricul contului';
       slug = `Transcript_Complet_${endKey}`;
     } else if (period === 'custom') {
       const sKey = customStart || endKey;
@@ -98,8 +87,8 @@
       return {
         startKey: sKey <= eKey ? sKey : eKey,
         endKey: sKey <= eKey ? eKey : sKey,
-        label: `${formatShortDate(sKey)} – ${formatShortDate(eKey)}`,
-        slug: `Transcript_${sKey}_${eKey}`
+        label: sKey === eKey ? formatLongDate(sKey) : `${formatShortDate(sKey)} – ${formatShortDate(eKey)}`,
+        slug: sKey === eKey ? `${sKey} - ${RO_DAYS[parseKey(sKey).getDay()]}` : `Transcript_${sKey}_${eKey}`
       };
     }
 
@@ -126,7 +115,6 @@
       const spanDays = Math.max(1, Math.round((endDt - startDt) / 86400000) + 1);
 
       if (spanDays <= 35) {
-        // Group by day (only days with activity if > 16 days, else all days in range)
         const byDay = {};
         sessions.forEach((s) => { byDay[s.date] = (byDay[s.date] || 0) + (s.studySeconds || 0); });
         const keys = spanDays <= 15
@@ -139,7 +127,6 @@
           return { label: `${d.getDate()} ${RO_MONTHS_SHORT[d.getMonth()]}`, sub: '', val: byDay[k] || 0 };
         });
       } else {
-        // Group by Month (YYYY-MM)
         const byMonth = {};
         const cur = new Date(startDt.getFullYear(), startDt.getMonth(), 1);
         const endM = new Date(endDt.getFullYear(), endDt.getMonth(), 1);
@@ -203,10 +190,10 @@
     `;
   }
 
-  function buildTranscriptDocument({ period, customStart, customEnd, tagFilterId, allSessions, tags, userProfile }) {
+  function buildTranscriptDocument({ period, customStart, customEnd, tagFilterId, includeNotes = true, allSessions, tags, userProfile }) {
     const range = getPeriodRange(period, customStart, customEnd, allSessions);
     const filtered = allSessions.filter((s) => {
-      if (s.withered) return false;
+      if (s.disrupted) return false;
       if (s.date < range.startKey || s.date > range.endKey) return false;
       if (tagFilterId && tagFilterId !== 'all') {
         return (s.tagId || 'none') === tagFilterId;
@@ -218,26 +205,28 @@
     const totalStudy = filtered.reduce((a, s) => a + (s.studySeconds || 0), 0);
     const totalPause = filtered.reduce((a, s) => a + (s.pauseSeconds || 0), 0);
     const longest = filtered.reduce((m, s) => Math.max(m, s.studySeconds || 0), 0);
-    const activeDaysSet = new Set(filtered.map((s) => s.date));
-    const activeDays = activeDaysSet.size;
+    const activeDays = new Set(filtered.map((s) => s.date)).size;
     const spanDays = Math.max(1, Math.round((parseKey(range.endKey) - parseKey(range.startKey)) / 86400000) + 1);
     const consistency = Math.min(100, Math.round((activeDays / spanDays) * 100));
     const avgPerActiveDay = activeDays ? Math.round(totalStudy / activeDays) : 0;
-    const pomoCount = filtered.filter((s) => s.mode === 'pomodoro').length;
-    const flowCount = filtered.length - pomoCount;
 
-    // Tag distribution
+    const rated = filtered.filter((s) => s.rating > 0);
+    const avgRating = rated.length
+      ? (rated.reduce((a, s) => a + s.rating, 0) / rated.length).toFixed(1) + ' / 5 ★'
+      : 'N/A';
+
     const tagMap = {};
     (tags || []).forEach((t) => { tagMap[t.id] = t; });
     const byTag = {};
     filtered.forEach((s) => {
-      const tid = s.tagId || 'none';
+      const tid = (s.tagId && tagMap[s.tagId]) ? s.tagId : 'none';
       byTag[tid] = (byTag[tid] || 0) + (s.studySeconds || 0);
     });
+
     const tagBreakdown = Object.entries(byTag)
       .sort((a, b) => b[1] - a[1])
       .map(([tid, sec]) => {
-        const meta = tagMap[tid] || { name: 'Fără tag', color: '#64748b', emoji: '📌' };
+        const meta = tagMap[tid] || { name: 'Fără tag', color: '#64748b', emoji: '✦' };
         const pct = totalStudy > 0 ? Math.round((sec / totalStudy) * 100) : 0;
         return { ...meta, sec, pct };
       });
@@ -253,69 +242,65 @@
             <div class="tag-val"><strong>${esc(formatHuman(t.sec))}</strong> <span>(${t.pct}%)</span></div>
           </div>
         `).join('')
-      : '<div class="muted-empty">Nu există date pentru distribuția pe tag-uri.</div>';
+      : '<div class="muted-empty">Nicio sesiune înregistrată pe tag-uri în această perioadă.</div>';
 
-    // Table rows: if single day or <= 40 sessions show individual sessions; otherwise summarize cleanly by day!
     let tableTitle = '';
     let tableHead = '';
     let tableRows = '';
 
-    if (isSingleDay || filtered.length <= 45) {
-      tableTitle = `Jurnal detaliat sesiuni (${filtered.length})`;
+    if (isSingleDay || filtered.length <= 50) {
+      tableTitle = `Jurnal individual de sesiuni (${filtered.length})`;
       tableHead = `
         <tr>
-          <th style="width:9%">#</th>
-          ${!isSingleDay ? '<th style="width:14%">Data</th>' : ''}
+          <th style="width:7%">#</th>
+          ${!isSingleDay ? '<th style="width:13%">Data</th>' : ''}
           <th style="width:15%">Interval</th>
-          <th style="width:14%">Mod</th>
-          <th style="width:18%">Tag</th>
-          <th style="width:16%">Durată</th>
-          <th style="width:14%">Pauze</th>
+          <th style="width:18%">Tag personal</th>
+          <th style="width:${includeNotes ? '25%' : '15%'}">${includeNotes ? 'Activitate / Notițe' : 'Mod'}</th>
+          <th style="width:13%">Durată</th>
+          <th style="width:9%">Focus</th>
         </tr>
       `;
       tableRows = filtered.length
         ? filtered.map((s, i) => {
-            const tm = tagMap[s.tagId] || { name: 'Fără tag', color: '#64748b', emoji: '' };
-            const pauseTxt = (s.pauseSeconds || 0) > 0 ? formatHuman(s.pauseSeconds) : '—';
+            const tm = tagMap[s.tagId] || { name: 'Fără tag', color: '#64748b', emoji: '✦' };
+            const modeName = s.mode === 'pomodoro' ? 'Pomodoro' : s.mode === 'countdown' ? 'Deep Block' : 'Progresiv';
+            const noteStr = includeNotes ? (s.title || s.note || modeName) : modeName;
             return `
               <tr>
                 <td><span class="num-b">#${i + 1}</span></td>
                 ${!isSingleDay ? `<td>${esc(formatShortDate(s.date))}</td>` : ''}
                 <td>${esc(formatClock(s.startTime))} – ${esc(formatClock(s.endTime))}</td>
-                <td>${s.mode === 'pomodoro' ? 'Pomodoro' : 'Progresiv'}</td>
-                <td><span class="t-chip" style="border-color:${esc(tm.color)}44; background:${esc(tm.color)}18; color:#1e293b">${esc(tm.emoji)} ${esc(tm.name)}</span></td>
+                <td><span class="t-chip" style="border-color:${esc(tm.color)}55; background:${esc(tm.color)}18;">${esc(tm.emoji)} ${esc(tm.name)}</span></td>
+                <td class="muted">${esc(noteStr)}</td>
                 <td><strong>${esc(formatHuman(s.studySeconds))}</strong></td>
-                <td class="muted">${esc(pauseTxt)}</td>
+                <td>${s.rating ? `${s.rating}★` : '—'}</td>
               </tr>
             `;
           }).join('')
-        : `<tr><td colspan="7" class="muted-empty">Nicio sesiune înregistrată în perioada selectată.</td></tr>`;
+        : `<tr><td colspan="7" class="muted-empty">Nicio sesiune salvată în perioada selectată.</td></tr>`;
     } else {
-      // Group by day for multi-month / 1-year transcripts so report stays crisp & readable
       const byDay = {};
       filtered.forEach((s) => {
-        if (!byDay[s.date]) byDay[s.date] = { date: s.date, count: 0, study: 0, pause: 0, trees: 0 };
+        if (!byDay[s.date]) byDay[s.date] = { date: s.date, count: 0, study: 0, pause: 0 };
         byDay[s.date].count += 1;
         byDay[s.date].study += s.studySeconds || 0;
         byDay[s.date].pause += s.pauseSeconds || 0;
-        byDay[s.date].trees += 1;
       });
       const days = Object.values(byDay).sort((a, b) => b.date.localeCompare(a.date));
       tableTitle = `Rezumat zilnic (${days.length} zile active)`;
       tableHead = `
         <tr>
-          <th style="width:24%">Data</th>
-          <th style="width:16%">Sesiuni</th>
-          <th style="width:16%">Copaci</th>
-          <th style="width:22%">Total studiat</th>
-          <th style="width:22%">Total pauze</th>
+          <th style="width:32%">Data</th>
+          <th style="width:20%">Sesiuni</th>
+          <th style="width:24%">Total studiat</th>
+          <th style="width:24%">Total pauze</th>
         </tr>
       `;
       tableRows = days.map((d) => `
         <tr>
           <td><strong>${esc(formatLongDate(d.date))}</strong></td>
           <td>${d.count} ${d.count === 1 ? 'sesiune' : 'sesiuni'}</td>
-          <td>${d.trees} 🌳</td>
           <td><strong>${esc(formatHuman(d.study))}</strong></td>
           <td class="muted">${d.pause > 0 ? esc(formatHuman(d.pause)) : '—'}</td>
         </tr>
@@ -323,8 +308,8 @@
     }
 
     const ownerLine = userProfile && (userProfile.displayName || userProfile.email)
-      ? `Titular: ${esc(userProfile.displayName || userProfile.email)}`
-      : 'Profil local / sincronizat';
+      ? `Cont individual: ${esc(userProfile.displayName || userProfile.email)}`
+      : 'Spațiu local individual';
 
     const nowStamp = new Date().toLocaleString('ro-RO', {
       day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false
@@ -335,7 +320,7 @@
         <style>
           .tr-doc { font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif; color: #0f172a; background: #ffffff; padding: 14px 16px; width: 100%; box-sizing: border-box; }
           .tr-doc * { box-sizing: border-box; }
-          .tr-hero { background: linear-gradient(135deg, #1e1b4b 0%, #312e81 48%, #0e7490 100%); color: #fff; border-radius: 16px; padding: 22px 26px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+          .tr-hero { background: linear-gradient(135deg, #0f172a 0%, #312e81 52%, #0e7490 100%); color: #fff; border-radius: 16px; padding: 22px 26px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
           .tr-tag { display: inline-block; font-size: 9.5px; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase; background: rgba(255,255,255,0.16); padding: 4px 10px; border-radius: 999px; margin-bottom: 7px; }
           .tr-hero h1 { font-size: 22px; font-weight: 800; margin: 0 0 4px; letter-spacing: -0.3px; }
           .tr-sub { font-size: 12.5px; color: #cbd5e1; margin-bottom: 3px; }
@@ -354,7 +339,7 @@
           .tr-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
           .tr-head h2 { font-size: 13px; font-weight: 700; color: #1e293b; margin: 0; }
           .tr-pill { font-size: 10px; font-weight: 700; color: #0f766e; background: #ccfbf1; padding: 3px 9px; border-radius: 999px; }
-          .tag-row { display: grid; grid-template-columns: 160px 1fr 110px; align-items: center; gap: 10px; margin-bottom: 7px; font-size: 11.5px; }
+          .tag-row { display: grid; grid-template-columns: 170px 1fr 110px; align-items: center; gap: 10px; margin-bottom: 7px; font-size: 11.5px; }
           .tag-row-left { display: flex; align-items: center; gap: 7px; font-weight: 600; color: #1e293b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
           .tag-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
           .tag-track { height: 7px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
@@ -366,7 +351,7 @@
           tbody td { padding: 7.5px 9px; border-bottom: 1px solid #f1f5f9; color: #1e293b; vertical-align: middle; }
           tbody tr:nth-child(even) { background: #fcfdff; }
           .num-b { display: inline-block; background: #eef2ff; color: #4338ca; font-weight: 700; padding: 1.5px 7px; border-radius: 5px; font-size: 10px; }
-          .t-chip { display: inline-block; padding: 2px 7px; border-radius: 999px; border: 1px solid #cbd5e1; font-size: 10px; font-weight: 600; }
+          .t-chip { display: inline-block; padding: 2px 7px; border-radius: 999px; border: 1px solid #cbd5e1; font-size: 10px; font-weight: 600; color: #1e293b; }
           .muted { color: #64748b; }
           .muted-empty { text-align: center; padding: 18px; color: #64748b; font-style: italic; font-size: 12px; }
           .tr-footer { display: flex; justify-content: space-between; font-size: 9.5px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 9px; margin-top: 6px; }
@@ -374,15 +359,15 @@
 
         <div class="tr-hero">
           <div>
-            <div class="tr-tag">Transcript Oficial de Studiu</div>
+            <div class="tr-tag">Transcript Oficial de Studiu · ChronoOS</div>
             <h1>${esc(range.label)}</h1>
-            <div class="tr-sub">Perioadă: ${esc(formatShortDate(range.startKey))} – ${esc(formatShortDate(range.endKey))}</div>
+            <div class="tr-sub">Interval: ${esc(formatShortDate(range.startKey))} – ${esc(formatShortDate(range.endKey))}</div>
             <div class="tr-owner">${ownerLine}</div>
           </div>
           <div class="tr-total-box">
             <div class="tr-total-lbl">Timp total învățat</div>
             <div class="tr-total-val">${esc(formatHuman(totalStudy))}</div>
-            <div class="tr-total-sub">${filtered.length} sesiuni · ${filtered.length} copaci 🌳</div>
+            <div class="tr-total-sub">${filtered.length} sesiuni salvate ✦</div>
           </div>
         </div>
 
@@ -398,21 +383,21 @@
             <div class="tr-kpi-s">record: ${esc(formatHuman(longest))}</div>
           </div>
           <div class="tr-kpi">
-            <div class="tr-kpi-l">Moduri studiu</div>
-            <div class="tr-kpi-v">${flowCount} / ${pomoCount}</div>
-            <div class="tr-kpi-s">Progresiv / Pomodoro</div>
+            <div class="tr-kpi-l">Calitate Focus</div>
+            <div class="tr-kpi-v">${esc(avgRating)}</div>
+            <div class="tr-kpi-s">evaluare medie</div>
           </div>
           <div class="tr-kpi">
             <div class="tr-kpi-l">Total pauze</div>
             <div class="tr-kpi-v">${esc(formatHuman(totalPause))}</div>
-            <div class="tr-kpi-s">timp de odihnă</div>
+            <div class="tr-kpi-s">timp de recuperare</div>
           </div>
         </div>
 
         ${filtered.length ? `
           <div class="tr-card">
             <div class="tr-head">
-              <h2>Evoluția timpului de studiu</h2>
+              <h2>Evoluția volumului de studiu</h2>
               <span class="tr-pill">${isSingleDay ? 'Pe sesiuni' : spanDays <= 35 ? 'Pe zile' : 'Pe luni'}</span>
             </div>
             ${buildActivityChartSvg(filtered, range.startKey, range.endKey, isSingleDay)}
@@ -421,8 +406,8 @@
 
         <div class="tr-card">
           <div class="tr-head">
-            <h2>Distribuție pe Tag-uri / Categorii</h2>
-            <span class="muted" style="font-size:10px;">${tagBreakdown.length} categorii</span>
+            <h2>Distribuție pe Tag-urile Personale</h2>
+            <span class="muted" style="font-size:10px;">${tagBreakdown.length} etichete folosite</span>
           </div>
           ${tagBarsHtml}
         </div>
@@ -439,8 +424,8 @@
         </div>
 
         <div class="tr-footer">
-          <span>CronoFocus · Transcript de Studiu &amp; Pădure Virtuală</span>
-          <span>Document generat automat · ${esc(nowStamp)}</span>
+          <span>ChronoOS · Workspace Individual de Studiu</span>
+          <span>Document generat la ${esc(nowStamp)}</span>
         </div>
       </div>
     `;
@@ -450,7 +435,6 @@
 
   async function downloadPdf(opts) {
     const doc = buildTranscriptDocument(opts);
-
     if (typeof window.html2pdf === 'function') {
       const holder = document.createElement('div');
       holder.style.position = 'fixed';
@@ -460,7 +444,6 @@
       holder.style.background = '#ffffff';
       holder.innerHTML = doc.html;
       document.body.appendChild(holder);
-
       try {
         await window.html2pdf()
           .set({
@@ -478,8 +461,6 @@
         holder.remove();
       }
     }
-
-    // Fallback: open clean print-to-PDF window (crisp vector PDF!)
     openPrintView(opts);
     return doc;
   }
@@ -499,9 +480,9 @@
     const range = getPeriodRange(opts.period, opts.customStart, opts.customEnd, opts.allSessions);
     const tagMap = {};
     (opts.tags || []).forEach((t) => { tagMap[t.id] = t.name; });
-    const rows = [['Data', 'Ora inceput', 'Ora sfarsit', 'Mod', 'Tag', 'Secunde studiu', 'Secunde pauza', 'Specie copac']];
+    const rows = [['Data', 'Ora inceput', 'Ora sfarsit', 'Mod', 'Tag Personal', 'Titlu/Notita', 'Secunde studiu', 'Secunde pauza', 'Scor Focus']];
     opts.allSessions
-      .filter((s) => !s.withered && s.date >= range.startKey && s.date <= range.endKey)
+      .filter((s) => !s.disrupted && s.date >= range.startKey && s.date <= range.endKey)
       .forEach((s) => {
         rows.push([
           s.date,
@@ -509,9 +490,10 @@
           formatClock(s.endTime),
           s.mode || 'flow',
           tagMap[s.tagId] || 'Fara tag',
+          s.title || s.note || '',
           s.studySeconds || 0,
           s.pauseSeconds || 0,
-          s.speciesId || 'oak'
+          s.rating || ''
         ]);
       });
 
@@ -524,11 +506,21 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 1500);
   }
 
+  function exportJsonBackup(fullUserData) {
+    const blob = new Blob([JSON.stringify(fullUserData, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `ChronoOS_Backup_${toKey(new Date())}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  }
+
   window.TranscriptExporter = {
     buildTranscriptDocument,
     downloadPdf,
     openPrintView,
     downloadCsv,
+    exportJsonBackup,
     getPeriodRange
   };
 })();
